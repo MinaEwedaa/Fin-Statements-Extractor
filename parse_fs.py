@@ -157,9 +157,23 @@ def split_pages(raw_text: str) -> list[str]:
 
 
 def _filter_consolidated_preference(pages: list[str]) -> list[str]:
-    """If the PDF contains BOTH Consolidated and Standalone statement pages, keep Consolidated pages."""
-    cons = [p for p in pages if re.search(r"\bconsolidat|المجمعه|المجمع", norm_ar_letters(p), re.IGNORECASE) and not re.search(r"\bseparate\b|\bstandalone\b|المستقله", norm_ar_letters(p), re.IGNORECASE)]
-    return cons if cons else pages
+    """
+    Consolidated Financial Statements (IFRS) only:
+    - If Consolidated pages exist, keep only Consolidated pages.
+    - If the PDF is explicitly Standalone / Non-Consolidated only, return [] so it is skipped.
+    """
+    cons = [
+        p for p in pages
+        if re.search(r"\bconsolidat|المجمعه|المجمع", norm_ar_letters(p), re.IGNORECASE)
+        and not re.search(r"non[\s\-]*consolidat|\bseparate\b|\bstandalone\b|غير\s+مجمعه|المستقله", norm_ar_letters(p), re.IGNORECASE)
+    ]
+    if cons:
+        return cons
+    non_standalone = [
+        p for p in pages
+        if not re.search(r"non[\s\-]*consolidat|\bseparate\b|\bstandalone\b|غير\s+مجمعه|المستقله", norm_ar_letters(p), re.IGNORECASE)
+    ]
+    return non_standalone
 
 
 _NON_STATEMENT_PAGE_RE = re.compile(
@@ -454,46 +468,33 @@ def parse_period(raw_text: str, year: int, quarter: str) -> dict:
 
     bs_col = _detect_bs_col_idx(bs_lines, raw_text, year)
 
-    # --- Balance Sheet ---
-    non_curr_lines, curr_lines = _split_bs_sections(bs_lines)
+    # --- Balance Sheet (Consolidated IFRS: STD = Total Current Liabilities, LTD = Total Non-Current Liabilities) ---
     bs_min = 1000 if mult == 1 else 1
-
-    std_debt = _sum_matching_lines(curr_lines, CURR_DEBT_PATTERNS, col_idx=bs_col, exclude_patterns=EXCLUDE_DEBT_PATTERNS) if curr_lines else None
-    ltd_debt = _sum_matching_lines(non_curr_lines, NON_CURR_DEBT_PATTERNS, col_idx=bs_col, exclude_patterns=EXCLUDE_DEBT_PATTERNS) if non_curr_lines else None
 
     tot_curr_liab = match_line_value(bs_lines, [
         r"(?:total|lotal|tota1)\s+current\s+liabilit",
         r"^current\s+liabilit(?:ies|ics)\s*\|",
-        r"(?:اجم[ال]*[يي]|اج[مع]ا[لئ][يي]?|مجموع)\s+الالتز[ا]?مات\s+المتداوله",
+        r"(?:اجم[ال]*[يي]|اج[مع]ا[لئ][يي]?|مجموع)\s+(?:الالتز[ا]?مات|الإلتزامات)\s+المتدا[ول]+[هة]?",
     ], col_idx=bs_col, min_abs=bs_min)
 
     tot_non_curr_liab = match_line_value(bs_lines, [
         r"(?:total|lotal|tota1)\s+non[\s\-—–]*current\s+liabilit",
         r"^non[\s\-—–]*current\s+liabilit(?:ies|ics)\s*\|",
-        r"(?:اجم[ال]*[يي]|اج[مع]ا[لئ][يي]?|مجموع)\s+الالتز[ا]?مات\s+[غع]ير\s+المتداوله",
+        r"(?:اجم[ال]*[يي]|اج[مع]ا[لئ][يي]?|مجموع)\s+(?:الالتز[ا]?مات|الإلتزامات)\s+[غع]ير\s+المتدا[ول]+[هة]?",
     ], col_idx=bs_col, min_abs=bs_min)
-
-    # NEVER fall back from debt to Total Current Liabilities or Total Non-Current Liabilities!
-    # If the section was parsed cleanly (subtotal or sibling items present) and zero debt matched, set 0.0.
-    if std_debt is not None:
-        std = std_debt
-    elif curr_lines or tot_curr_liab is not None:
-        std = 0.0
-    else:
-        std = None
-
-    if ltd_debt is not None:
-        ltd = ltd_debt
-    elif non_curr_lines or tot_non_curr_liab is not None:
-        ltd = 0.0
-    else:
-        ltd = None
 
     tl = match_line_value(bs_lines, [
         r"^total\s+liabilit(?:ies|ics)\b",
         r"total\s+liabilit(?:ies|ics)\s*\|",
         r"(?:اجم[ال]*[يي]|اج[مع]ا[لئ][يي]?|مجموع)\s+الالتز[ا]?مات\s*(?:\||$)",
     ], col_idx=bs_col, min_abs=bs_min)
+
+    std = tot_curr_liab
+    ltd = tot_non_curr_liab
+    if std is None and tl is not None and ltd is not None:
+        std = max(0.0, tl - ltd)
+    if ltd is None and tl is not None and std is not None:
+        ltd = max(0.0, tl - std)
 
     ta_asset_val = match_line_value(bs_lines, [
         r"total\s*asse[tl]?s",
@@ -656,8 +657,8 @@ def parse_period(raw_text: str, year: int, quarter: str) -> dict:
         notes.append("3M standalone")
     elif quarter == "Q4":
         notes.append("FY cumulative (not subtracted)")
-    if std is not None:
-        notes.append("STD = ST debt + current portion LT debt + provisions")
+    if std is not None or ltd is not None:
+        notes.append("Consolidated (IFRS); STD = Total Current Liabilities; LTD = Total Non-Current Liabilities")
     if ebit_note:
         notes.append(ebit_note)
 

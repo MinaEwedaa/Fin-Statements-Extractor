@@ -157,8 +157,10 @@ def discover_mubasher_candidates(
             r"non[\s\-]*consolidat|غير\s+مجمعة", title, re.IGNORECASE
         ):
             base_score += 80
-        if re.search(r"non[\s\-]*consolidat|standalone|separate|غير\s+مجمعة|مستقلة", title, re.IGNORECASE):
-            base_score -= 120
+        if re.search(r"non[\s\-]*consolidat|standalone|separate|غير\s+مجمعة|مستقلة", title, re.IGNORECASE) and not re.search(
+            r"(?<!non[\s\-])consolidat|مجمعة", title, re.IGNORECASE
+        ):
+            continue  # Consolidated (IFRS) only: skip standalone/non-consolidated filings
         if re.search(r"earnings\s+release|presentation|board|assembly", title, re.IGNORECASE):
             base_score -= 100
         if re.search(r"revised|amended|معدل", title, re.IGNORECASE):

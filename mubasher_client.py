@@ -488,40 +488,23 @@ def extract_mubasher_period_row(
     is_c = c_is_map.get(per) or {}
     is_a = a_is_map.get(per) if quarter == "Q4" else None
 
-    # --- Balance Sheet extraction (disjoint parent/child debt aggregation) ---
+    # --- Balance Sheet extraction (Consolidated IFRS: STD = Total Current Liab, LTD = Total Non-Current Liab) ---
     std = ltd = ta = tl = te = None
-    st_par_raw = cur_lt_raw = None
     bs_identity_ok = True
     if bs:
-        st_par_raw = parse_mubasher_num(bs.get("Total short-term debt"))
-        if st_par_raw is not None:
-            st_base = st_par_raw
-        else:
-            st_l = parse_mubasher_num(bs.get("Short-term loans"))
-            ovd = parse_mubasher_num(bs.get("Bank overdrafts"))
-            st_base = (st_l or 0.0) + (ovd or 0.0) if (st_l is not None or ovd is not None) else 0.0
-
-        cur_lt_raw = parse_mubasher_num(bs.get("Current portion of long-term debt"))
-        if cur_lt_raw is not None:
-            cur_base = cur_lt_raw
-        else:
-            cur_fl = parse_mubasher_num(bs.get("Current portion of finance lease"))
-            cur_base = cur_fl or 0.0
-
-        prov = parse_mubasher_num(bs.get("Total provisions")) or 0.0
-        std = st_base + cur_base + prov
-
-        lt_par = parse_mubasher_num(bs.get("Total long-term debt"))
-        if lt_par is not None:
-            ltd = lt_par
-        else:
-            lt_l = parse_mubasher_num(bs.get("Long-term loans"))
-            lt_fl = parse_mubasher_num(bs.get("Lease obligations"))
-            ltd = (lt_l or 0.0) + (lt_fl or 0.0) if (lt_l is not None or lt_fl is not None) else 0.0
-
         ta = parse_mubasher_num(bs.get("Total Assets"))
         tl = parse_mubasher_num(bs.get("Total liabilities"))
         te = parse_mubasher_num(bs.get("Total equity"))
+
+        std = parse_mubasher_num(bs.get("Total current liabilities"))
+        ltd = parse_mubasher_num(bs.get("Total noncurrent liabilities"))
+
+        if std is not None and ltd is None and tl is not None:
+            ltd = max(0.0, tl - std)
+        elif ltd is not None and std is None and tl is not None:
+            std = max(0.0, tl - ltd)
+        if tl is None and std is not None and ltd is not None:
+            tl = std + ltd
 
         if ta is not None and tl is not None and te is not None:
             if abs((tl + te) - ta) > max(1000.0, 0.005 * abs(ta)):
@@ -567,8 +550,8 @@ def extract_mubasher_period_row(
         notes.append("FY 12M cumulative (Q4)" if quarter == "Q4" else "3M standalone")
     elif quarter == "Q4" and is_q:
         notes.append("Pending 12M FY synthesis (Q4 3M present, cumulative Q4 missing)")
-    if std is not None:
-        notes.append("STD = ST debt + current portion LT debt + provisions")
+    if std is not None or ltd is not None:
+        notes.append("Consolidated (IFRS); STD = Total Current Liabilities; LTD = Total Non-Current Liabilities")
     if not bs_identity_ok:
         notes.append("WARNING: BS TL+TE != TA check flagged")
 
@@ -594,14 +577,12 @@ def extract_mubasher_period_row(
 
     disc_url = (bs.get("__url") or (is_c or {}).get("__url") or is_q.get("__url")) or None
     is_incomplete_q4_only = bool(quarter == "Q4" and is_q and not is_src)
-    has_st_or_cur_debt = bool(bs and (st_par_raw is not None or cur_lt_raw is not None or st_base > 0 or cur_base > 0))
-    bs_debt_all_blank = bool(bs and not has_st_or_cur_debt)
     flags = {
         "need_full_bs": not bool(bs and ta is not None),
         "need_full_is": not bool(is_src and rev is not None) and not is_incomplete_q4_only,
-        "need_curlt_pdf_check": bool(bs_debt_all_blank and ltd is not None and ltd > 0),
-        "bs_debt_all_blank": bs_debt_all_blank,
-        "has_st_or_cur_debt": has_st_or_cur_debt,
+        "need_curlt_pdf_check": False,
+        "bs_debt_all_blank": False,
+        "has_st_or_cur_debt": bool(std is not None or ltd is not None),
         "c_delta_anomaly": bool(c_delta_anomaly or (rev is not None and rev < 0 and not is_c)),
         "disc_url": disc_url,
     }

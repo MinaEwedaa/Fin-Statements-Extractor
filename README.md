@@ -8,10 +8,10 @@ Enter one or more EGX stock tickers (e.g. `SWDY`, `MFPC`, `POUL`), Mubasher repo
 ## Features
 
 - **Mubasher Hybrid Engine (`mubasher_client.py`)**
-  - Pulls structured `Q`, `C`, and `A` statements (`amountScaleEnum=ONE`) and resolves company metadata (`Company Name`, `Sector`, `Currency`).
-  - Computes **Short-Term Debt (`STD`)** consistently as `Short-Term Debt + Current Portion of Long-Term Debt + Provisions` and **Long-Term Debt (`LTD`)** without unrelated non-current liability fallbacks.
+  - Pulls **Consolidated Financial Statements (IFRS)** (`Q`, `C`, and `A` views, `amountScaleEnum=ONE`) and resolves company metadata (`Company Name`, `Sector`, `Currency`).
+  - Computes **Short-Term Debt (`STD`) = `Total Current Liabilities`** and **Long-Term Debt (`LTD`) = `Total Non-Current Liabilities`**.
   - Preserves **3M standalone** figures for `Q1–Q3` and **12M FY cumulative** figures for `Q4` (with `Q1+Q2+Q3+Q4_3M` synthesis for June-fiscal-year companies such as `MHOT`).
-  - Automatically flags `Q`-vs-`C` discrepancies, missing quarters, and blank-debt transitions for surgical PDF verification.
+  - Automatically flags `Q`-vs-`C` discrepancies and missing quarters for surgical consolidated PDF verification, and skips standalone-only (`المستقلة` / `Non-consolidated`) filings.
 
 - **Bilingual Official PDF Crawler & OCR (`discover.py`, `pdf_extractor.py`, `parse_fs.py`)**
   - Discovers consolidated filings on Mubasher / official IR portals (`ir.feedgfm.com`, company IR pages).

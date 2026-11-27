@@ -272,19 +272,9 @@ def collect_company_data(
                     parsed_by_period[f"{yr}-{q}"] = row
                     flags_by_period[f"{yr}-{q}"] = flg
 
-            # Detect adjacent-quarter CurLT/ST sudden blank transitions (e.g. MPRC 2023-Q3 when 2023-Q2 had debt & LTD=0)
-            period_keys = [f"{yr}-{q}" for yr in years for q in ("Q1", "Q2", "Q3", "Q4")]
-            for idx_p, pk in enumerate(period_keys):
-                flg = flags_by_period[pk]
-                if flg.get("bs_debt_all_blank") and not flg["need_curlt_pdf_check"]:
-                    prev_had = idx_p > 0 and flags_by_period[period_keys[idx_p - 1]].get("has_st_or_cur_debt")
-                    next_had = idx_p + 1 < len(period_keys) and flags_by_period[period_keys[idx_p + 1]].get("has_st_or_cur_debt")
-                    if prev_had or next_had:
-                        flg["need_curlt_pdf_check"] = True
-
             # Only crawl Mubasher report links when at least one period needs surgical PDF work!
             any_pdf_needed = any(
-                f["need_full_bs"] or f["need_full_is"] or f["need_curlt_pdf_check"] or f["c_delta_anomaly"]
+                f["need_full_bs"] or f["need_full_is"] or f["c_delta_anomaly"]
                 for f in flags_by_period.values()
             )
             if any_pdf_needed:
