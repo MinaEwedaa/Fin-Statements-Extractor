@@ -454,6 +454,19 @@
       statusBox.innerHTML = message;
     }
 
+    async function readJsonSafe(res) {
+      const txt = await res.text();
+      try {
+        return JSON.parse(txt);
+      } catch (_) {
+        const preview = txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+        throw new Error(
+          `Server or tunnel returned an unexpected response (HTTP ${res.status}). ` +
+          `If using ngrok or a local launcher, make sure the backend is still running. ${preview ? '(' + preview + ')' : ''}`
+        );
+      }
+    }
+
     function countInputSources(raw) {
       let n = 0;
       for (const rawLn of (raw || '').split(/[\r\n]+/)) {
@@ -562,7 +575,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url, company, member, sector, years })
         });
-        const startData = await startRes.json();
+        const startData = await readJsonSafe(startRes);
         if (!startRes.ok || !startData.job_id) {
           throw new Error(startData.error || 'Failed to start pipeline.');
         }
@@ -573,7 +586,7 @@
         while (true) {
           await new Promise(r => setTimeout(r, 1500));
           const statusRes = await fetch(`/api/status/${jobId}`);
-          const statusData = await statusRes.json();
+          const statusData = await readJsonSafe(statusRes);
           if (!statusRes.ok) {
             throw new Error(statusData.error || 'Lost connection to pipeline job.');
           }

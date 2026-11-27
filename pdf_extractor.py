@@ -671,6 +671,7 @@ def extract_text_from_pdf_url(
     progress_cb=None,
     label: str = "",
     stop_on_bs_terminal: bool = False,
+    stop_on_bs_is: bool = False,
 ) -> str:
     """
     Download PDF and extract financial statement pages via embedded text or two-stage OCR.

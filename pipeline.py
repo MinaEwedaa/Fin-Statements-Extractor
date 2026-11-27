@@ -10,6 +10,7 @@ from mubasher_client import (
     fetch_mubasher_structured,
     parse_mubasher_input,
     parse_mubasher_num,
+    resolve_ir_url_to_ticker,
 )
 from parse_fs import extract_cur_debt_supplement_from_pdf_text, parse_period
 from build_xlsx import build_excel_workbook
@@ -34,7 +35,14 @@ def _infer_company_name(url: str, explicit_company: str | None = None) -> str:
 
 
 def _extract_cached_pdf_text(
-    pdf_url: str, cache_key: str, txt_dir: str, max_pages: int, progress_cb=None, label: str = "", stop_on_bs_terminal: bool = False
+    pdf_url: str,
+    cache_key: str,
+    txt_dir: str,
+    max_pages: int,
+    progress_cb=None,
+    label: str = "",
+    stop_on_bs_terminal: bool = False,
+    stop_on_bs_is: bool = False,
 ) -> str | None:
     os.makedirs(txt_dir, exist_ok=True)
     safe_key = re.sub(r"[^A-Za-z0-9_.\-]", "_", cache_key)
@@ -44,7 +52,12 @@ def _extract_cached_pdf_text(
             return f.read()
     try:
         raw_text = extract_text_from_pdf_url(
-            pdf_url, max_pages=max_pages, progress_cb=progress_cb, label=label, stop_on_bs_terminal=stop_on_bs_terminal
+            pdf_url,
+            max_pages=max_pages,
+            progress_cb=progress_cb,
+            label=label,
+            stop_on_bs_terminal=stop_on_bs_terminal,
+            stop_on_bs_is=stop_on_bs_is,
         )
         if raw_text and raw_text.strip():
             with open(txt_path, "w", encoding="utf-8") as f:
@@ -138,7 +151,9 @@ def _run_pdf_pipeline_for_company(
         best_parsed = None
         for idx, pdf_url in enumerate(urls[:3]):
             cache_key = per if idx == 0 else f"{per}_cand{idx}"
-            raw_text = _extract_cached_pdf_text(pdf_url, cache_key, txt_dir, max_pages, progress_cb=progress_cb, label=per)
+            raw_text = _extract_cached_pdf_text(
+                pdf_url, cache_key, txt_dir, min(max_pages, 16), progress_cb=progress_cb, label=per, stop_on_bs_is=True
+            )
             if not raw_text:
                 continue
             parsed = parse_period(raw_text, yr, q)
@@ -213,6 +228,11 @@ def collect_company_data(
         years = list(range(2018, 2026))
 
     origin, sym = parse_mubasher_input(url)
+    if not sym:
+        resolved_sym = resolve_ir_url_to_ticker(url)
+        if resolved_sym:
+            origin, sym = "https://english.mubasher.info", resolved_sym
+            url = resolved_sym
     if origin and sym:
         if progress_cb:
             progress_cb(f"[{sym}] Fetching structured statements & filings from Mubasher...")

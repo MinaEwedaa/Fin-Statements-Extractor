@@ -144,6 +144,21 @@ def generate_sync():
         return jsonify({"ok": False, "error": f"Pipeline execution failed: {str(e)}"}), 500
 
 
+@app.errorhandler(404)
+def handle_404(err):
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "error": "Job or endpoint not found. If the server restarted, please run again."}), 404
+    return err
+
+
+@app.errorhandler(Exception)
+def handle_exception(err):
+    app.logger.exception("Unhandled error")
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "error": f"Server error: {str(err)}"}), 500
+    return jsonify({"ok": False, "error": str(err)}), 500
+
+
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
     print(f"[*] Starting server on http://127.0.0.1:{port}")

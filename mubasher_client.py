@@ -26,6 +26,63 @@ def parse_mubasher_num(val) -> float | None:
         return None
 
 
+IR_DOMAIN_TO_TICKER = {
+    "elsewedyelectric": "SWDY",
+    "madinetmasr": "MASR",
+    "misrhotels": "MHOT",
+    "cleopatrahospitals": "CLHO",
+    "gb-corporation": "GBCO",
+    "gbcorp": "GBCO",
+    "ghabbour": "GBCO",
+    "cpoultry": "POUL",
+    "cairopoultry": "POUL",
+    "maridive": "MOIL",
+    "empc": "MPRC",
+    "amergroup": "AMER",
+    "amer-group": "AMER",
+    "elkahera": "ELKA",
+    "cairohousing": "ELKA",
+    "mopco": "MFPC",
+    "edita": "EFID",
+    "juhayna": "JUFO",
+    "talaatmoustafa": "TMGH",
+    "tmg": "TMGH",
+    "palmhills": "PHDC",
+    "emaarmisr": "EMFD",
+    "orascom": "ORAS",
+    "aboukir": "ABUK",
+    "sidpec": "SKPC",
+    "fawry": "FWRY",
+    "efgholding": "HRHO",
+    "efghermes": "HRHO",
+    "cibeg": "COMI",
+    "telecomegypt": "ETEL",
+    "easterncompany": "EAST",
+    "domty": "DOMT",
+    "ibnsina": "ISPH",
+    "rameda": "RMDA",
+    "ekholding": "EKHO",
+    "ezzsteel": "ESRS",
+    "egyptalum": "EGAL",
+    "sodic": "OCDI",
+    "taqa": "TAQA",
+}
+
+
+def resolve_ir_url_to_ticker(source: str) -> str | None:
+    """Resolve known EGX official IR portal URLs (e.g. ir.elsewedyelectric.com) to their EGX ticker."""
+    src = (source or "").strip()
+    if not src.lower().startswith(("http://", "https://")):
+        return None
+    host = (urllib.parse.urlparse(src).netloc or "").lower()
+    if not host or "mubasher.info" in host:
+        return None
+    for key, sym in IR_DOMAIN_TO_TICKER.items():
+        if key in host:
+            return sym
+    return None
+
+
 def parse_mubasher_input(source: str) -> tuple[str, str] | tuple[None, None]:
     """
     If `source` is a Mubasher URL or an EGX ticker symbol (e.g. 'POUL', 'SWDY.CA'),
