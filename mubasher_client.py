@@ -513,14 +513,47 @@ def extract_mubasher_period_row(
     # --- Income Statement extraction (Q1-Q3 = 3M standalone; Q4 = 12M FY cumulative) ---
     is_src = (is_c or is_a or {}) if quarter == "Q4" else is_q
     rev = ebit = ni = None
+    ebit_formula = None
+    ebit_note = None
     if is_src:
         rev = parse_mubasher_num(is_src.get("Total revenue"))
         if rev is None:
             rev = parse_mubasher_num(is_src.get("Revenue"))
         ebit = parse_mubasher_num(is_src.get("Operating income (EBIT)"))
+        if ebit is None:
+            ebit = parse_mubasher_num(is_src.get("Operating profit"))
         ni = parse_mubasher_num(is_src.get("Net Income (loss) after tax"))
         if ni is None:
             ni = parse_mubasher_num(is_src.get("Net income (loss)"))
+        if ebit is None:
+            cogs = parse_mubasher_num(is_src.get("Cost of revenue")) or parse_mubasher_num(is_src.get("Cost of goods sold"))
+            opex = (
+                parse_mubasher_num(is_src.get("Total operating expense"))
+                or parse_mubasher_num(is_src.get("Selling/General/Admin. Expenses, Total"))
+                or parse_mubasher_num(is_src.get("Operating expenses"))
+            )
+            if rev is not None and cogs is not None and opex is not None:
+                rev_v, cogs_v, opex_v = round(rev), round(abs(cogs)), round(abs(opex))
+                ebit = rev_v - cogs_v - opex_v
+                ebit_formula = f"={rev_v}-{cogs_v}-{opex_v}"
+                ebit_note = "EBIT calculated (=Revenue - COGS - Operating expense)"
+            elif ni is not None:
+                int_exp = (
+                    parse_mubasher_num(is_src.get("Interest expense"))
+                    or parse_mubasher_num(is_src.get("Interest expense, net"))
+                    or parse_mubasher_num(is_src.get("Finance costs"))
+                    or 0.0
+                )
+                tax_exp = (
+                    parse_mubasher_num(is_src.get("Income tax"))
+                    or parse_mubasher_num(is_src.get("Income taxes"))
+                    or 0.0
+                )
+                if int_exp != 0.0 or tax_exp != 0.0:
+                    ni_v, fin_v, tax_v = round(ni), round(abs(int_exp)), round(abs(tax_exp))
+                    ebit = ni_v + fin_v + tax_v
+                    ebit_formula = f"={ni_v}+{fin_v}+{tax_v}"
+                    ebit_note = "EBIT calculated (=Net income + interest expense + income tax)"
 
     # Sanity check Q2/Q3 against C cumulative deltas (catches Mubasher Q sign/restatement glitches!)
     c_delta_anomaly = False
@@ -552,6 +585,8 @@ def extract_mubasher_period_row(
         notes.append("Pending 12M FY synthesis (Q4 3M present, cumulative Q4 missing)")
     if std is not None or ltd is not None:
         notes.append("Consolidated (IFRS); STD = Total Current Liabilities; LTD = Total Non-Current Liabilities")
+    if ebit_note:
+        notes.append(ebit_note)
     if not bs_identity_ok:
         notes.append("WARNING: BS TL+TE != TA check flagged")
 
@@ -567,7 +602,7 @@ def extract_mubasher_period_row(
         "total_equity": round(te) if te is not None else None,
         "net_income": round(ni) if ni is not None else None,
         "ebit": round(ebit) if ebit is not None else None,
-        "ebit_formula": None,
+        "ebit_formula": ebit_formula,
         "net_sales": round(rev) if rev is not None else None,
         "comp_is": None,
         "notes": "; ".join(notes),

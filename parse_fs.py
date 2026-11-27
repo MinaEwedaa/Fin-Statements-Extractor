@@ -552,9 +552,9 @@ def parse_period(raw_text: str, year: int, quarter: str) -> dict:
         r"^(?!.*(?:نصيب\s*السهم|per\s*share|العم[لني]+ات\s*المستمر)).*(?:صا?ف[يي]\s*)?(?:الربح|ربح)\s*بعد\s*ضريب[هة]\s*الدخل",
     ]
     ebit_patterns = [
-        r"profit\s*from\s*operations",
-        r"^operating\s*profits?\b",
-        r"^operating\s*income\b",
+        r"profit\s*(?:\(loss\)\s*)?from\s*operations",
+        r"\boperating\s*profits?(?:\s*\(loss\))?\b",
+        r"\boperating\s*income(?:\s*\(loss\))?\b",
         r"\bEBIT\b",
         r"نتائج\s*انشطه\s*التشغيل",
         r"الارباح\s*الناتجه\s*من\s*التشغيل",
@@ -562,6 +562,88 @@ def parse_period(raw_text: str, year: int, quarter: str) -> dict:
         r"ارباح\s*التشغيل",
         r"ربح\s*(?:التشغيل|النش[اطظ]+)",
     ]
+    cogs_patterns = [
+        r"cost\s+of\s+(?:revenue|sales|goods\s+sold)|operational\s+costs?",
+        r"(?:تكلفه|تكنفه)\s+(?:الايرادات|المبيعات|النشاط|الحصول)",
+    ]
+    gp_patterns = [r"gross\s+profit", r"مجمل\s*ا?لر[بم][حج]"]
+
+    def _compute_ebit(col_idx: int, rev_val, gp_val, cogs_raw, ni_raw) -> tuple[int | None, str | None, str | None]:
+        """Extract explicit Operating profit / EBIT, or compute via Revenue-COGS-OpEx then NI+Interest+Tax."""
+        exp_ebit = match_line_value(is_lines, ebit_patterns, col_idx=col_idx)
+        if exp_ebit is not None:
+            return round(exp_ebit * mult), None, "EBIT explicit (Operating profit)"
+
+        sga_sell = match_line_value(
+            is_lines,
+            [r"selling\s+and\s+(?:marketing|distribution)", r"مصروفات\s*(?:البيع|بيعيه|التسويق)"],
+            col_idx=col_idx,
+        ) or 0
+        sga_admin = match_line_value(
+            is_lines,
+            [r"general\s+and\s+administrative", r"(?:مصروفات\s*)?(?:اداري[هة]\s*و?ع[مو]*ومي[هة]|ع[مو]*ومي[هة]\s*و?اداري[هة])"],
+            col_idx=col_idx,
+        ) or 0
+        opex_combined = 0
+        if sga_sell == 0 and sga_admin == 0:
+            opex_combined = match_line_value(
+                is_lines,
+                [
+                    r"selling,?\s*general\s+and\s+administrative",
+                    r"^(?:total\s+)?operating\s+expenses?\b",
+                    r"(?:اجمالي\s*)?(?:مصروفات|مصاريف)\s*(?:التشغيل|تشغيليه)",
+                    r"مصروفات\s*بيعيه\s*و?اداري[هة]",
+                ],
+                col_idx=col_idx,
+            ) or 0
+        opex_raw = abs(sga_sell) + abs(sga_admin) + abs(opex_combined)
+
+        if rev_val is not None and cogs_raw is not None and opex_raw != 0:
+            rev_v = round(rev_val * mult)
+            cogs_v = round(abs(cogs_raw) * mult)
+            opex_v = round(opex_raw * mult)
+            return (
+                rev_v - cogs_v - opex_v,
+                f"={rev_v}-{cogs_v}-{opex_v}",
+                "EBIT calculated (=Revenue - COGS - Operating expense)",
+            )
+        if gp_val is not None and opex_raw != 0:
+            gp_v = round(gp_val * mult)
+            opex_v = round(opex_raw * mult)
+            return (
+                gp_v - opex_v,
+                f"={gp_v}-{opex_v}",
+                "EBIT calculated (=Gross Profit - Operating expense)",
+            )
+
+        fin_exp = match_line_value(
+            is_lines,
+            [
+                r"finance\s+(?:cost|expense)",
+                r"financing\s+(?:cost|expense)",
+                r"interest\s+expense",
+                r"borrowing\s+costs?",
+                r"(?:مصروفات|مصاريف)\s+تمويليه",
+                r"تكاليف\s+(?:التمويل|تمويل)",
+                r"فوائد\s+مدين[هة]?",
+            ],
+            col_idx=col_idx,
+        ) or 0
+        inc_tax = match_line_value(
+            is_lines,
+            [r"income\s+tax", r"ضرائب\s+الدخل|(?:مصروف|صروف)\s+ضريب[هة]\s+الدخل"],
+            col_idx=col_idx,
+        ) or 0
+        if ni_raw is not None:
+            ni_v = round(ni_raw * mult)
+            fin_v = round(abs(fin_exp) * mult)
+            tax_v = round(abs(inc_tax) * mult)
+            return (
+                ni_v + fin_v + tax_v,
+                f"={ni_v}+{fin_v}+{tax_v}",
+                "EBIT calculated (=Net income + interest expense + income tax)",
+            )
+        return None, None, None
 
     net_sales = match_line_value(is_lines, rev_patterns, col_idx=is_col_idx, min_abs=1000)
     net_income = match_line_value(is_lines, ni_patterns, col_idx=is_col_idx)
@@ -573,79 +655,27 @@ def parse_period(raw_text: str, year: int, quarter: str) -> dict:
             # Recover missing or OCR-truncated leading digits on bottom-line Net Income
             net_income = ebt - abs(tax_v)
 
-    ebit_explicit = match_line_value(is_lines, ebit_patterns, col_idx=is_col_idx)
-
-    ebit_formula = None
-    ebit_note = None
-    ebit_val = None
-
-    gross_p = match_line_value(is_lines, [r"gross\s+profit", r"مجمل\s*ا?لر[بم][حج]"], col_idx=is_col_idx)
-    cogs = match_line_value(
-        is_lines,
-        [r"cost\s+of\s+(?:revenue|sales|goods\s+sold)|operational\s+costs?", r"(?:تكلفه|تكنفه)\s+(?:الايرادات|المبيعات|النشاط|الحصول)"],
-        col_idx=is_col_idx,
-    )
+    gross_p = match_line_value(is_lines, gp_patterns, col_idx=is_col_idx)
+    cogs = match_line_value(is_lines, cogs_patterns, col_idx=is_col_idx)
     if gross_p is not None and cogs is not None and gross_p > 0 and abs(cogs) > 0:
         if net_sales is None or net_sales < gross_p * 0.90:
             net_sales = gross_p + abs(cogs)
 
-    if ebit_explicit is not None:
-        ebit_val = ebit_explicit * mult
-        ebit_note = "EBIT explicit (Operating profit / Profit from operations)"
-    else:
-        sga_sell = match_line_value(is_lines, [r"selling\s+and\s+(?:marketing|distribution)", r"مصروفات\s*(?:البيع|بيعيه|التسويق)"], col_idx=is_col_idx) or 0
-        sga_admin = match_line_value(is_lines, [r"general\s+and\s+administrative", r"(?:مصروفات\s*)?(?:اداري[هة]\s*و?ع[مو]*ومي[هة]|ع[مو]*ومي[هة]\s*و?اداري[هة])"], col_idx=is_col_idx) or 0
-
-        if gross_p is not None and (sga_sell != 0 or sga_admin != 0):
-            gp_v = round(gross_p * mult)
-            sell_v = round(abs(sga_sell) * mult)
-            admin_v = round(abs(sga_admin) * mult)
-            ebit_val = gp_v - sell_v - admin_v
-            ebit_formula = f"={gp_v}-{sell_v + admin_v}"
-            ebit_note = "EBIT calculated (=Gross Profit - SG&A)"
-        elif net_sales is not None and cogs is not None and (sga_sell != 0 or sga_admin != 0):
-            rev_v = round(net_sales * mult)
-            cogs_v = round(abs(cogs) * mult)
-            sell_v = round(abs(sga_sell) * mult)
-            admin_v = round(abs(sga_admin) * mult)
-            ebit_formula = f"={rev_v}-{cogs_v}-{sell_v}-{admin_v}"
-            ebit_val = rev_v - cogs_v - sell_v - admin_v
-            ebit_note = "EBIT calculated (=Revenue - COGS - OpEx)"
-        else:
-            fin_exp = match_line_value(is_lines, [r"finance\s+(?:cost|expense)", r"interest\s+expense", r"(?:مصروفات|مصاريف)\s+تمويليه"], col_idx=is_col_idx) or 0
-            inc_tax = match_line_value(is_lines, [r"income\s+tax", r"ضرائب\s+الدخل|(?:مصروف|صروف)\s+ضريب[هة]\s+الدخل"], col_idx=is_col_idx) or 0
-            if net_income is not None:
-                ni_v = round(net_income * mult)
-                fin_v = round(abs(fin_exp) * mult)
-                tax_v = round(abs(inc_tax) * mult)
-                cand_ebit = ni_v + fin_v + tax_v
-                if gross_p is not None and gross_p > 0 and cand_ebit < 0.25 * gross_p * mult:
-                    gp_v = round(gross_p * mult)
-                    ebit_formula = f"={gp_v}"
-                    ebit_val = gp_v
-                    ebit_note = "EBIT approximated (=Gross Profit)"
-                else:
-                    ebit_formula = f"={ni_v}+{fin_v}+{tax_v}"
-                    ebit_val = cand_ebit
-                    ebit_note = "EBIT calculated (=Net Income + Finance Expense + Income Tax)"
+    ebit_val, ebit_formula, ebit_note = _compute_ebit(is_col_idx, net_sales, gross_p, cogs, net_income)
 
     # Comparative 3M IS extraction for Q1, Q2, AND Q3 (e.g. MPRC 2018-Q2 recovered from 2019-Q2!)
     comp_is = None
     if quarter in ("Q1", "Q2", "Q3") and comp_col_idx is not None:
         c_sales = match_line_value(is_lines, rev_patterns, col_idx=comp_col_idx, min_abs=1000)
         c_ni = match_line_value(is_lines, ni_patterns, col_idx=comp_col_idx)
-        c_ebit = match_line_value(is_lines, ebit_patterns, col_idx=comp_col_idx)
-        if c_ebit is None and c_sales is not None:
-            c_gp = match_line_value(is_lines, [r"gross\s+profit", r"مجمل\s*الرب[حج]"], col_idx=comp_col_idx)
-            c_sell = match_line_value(is_lines, [r"selling\s+and\s+(?:marketing|distribution)", r"مصروفات\s*(?:البيع|بيعيه|التسويق)"], col_idx=comp_col_idx) or 0
-            c_adm = match_line_value(is_lines, [r"general\s+and\s+administrative", r"(?:مصروفات\s*)?(?:اداري[هة]\s*و?ع[مو]*ومي[هة]|ع[مو]*ومي[هة]\s*و?اداري[هة])"], col_idx=comp_col_idx) or 0
-            if c_gp is not None and (c_sell != 0 or c_adm != 0):
-                c_ebit = c_gp - abs(c_sell) - abs(c_adm)
+        c_gp = match_line_value(is_lines, gp_patterns, col_idx=comp_col_idx)
+        c_cogs = match_line_value(is_lines, cogs_patterns, col_idx=comp_col_idx)
+        c_ebit_val, _, _ = _compute_ebit(comp_col_idx, c_sales, c_gp, c_cogs, c_ni)
         if c_sales is not None and c_ni is not None:
             comp_is = {
                 "net_sales": round(c_sales * mult),
                 "net_income": round(c_ni * mult),
-                "ebit": round(c_ebit * mult) if c_ebit is not None else None,
+                "ebit": c_ebit_val,
             }
 
     notes = []
