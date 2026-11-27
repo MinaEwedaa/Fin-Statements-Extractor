@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Consolidated Financial Statements Exporter</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card-bg: rgba(255, 255, 255, 0.04);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-focus: #38bdf8;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.15);
+      --error-bg: rgba(239, 68, 68, 0.12);
+      --error-border: rgba(239, 68, 68, 0.3);
+      --error-text: #fca5a5;
+      --success-bg: rgba(34, 197, 94, 0.1);
+      --success-border: rgba(34, 197, 94, 0.25);
+      --success-text: #86efac;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 610px;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 36px 32px;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    }
+
+    .header {
+      margin-bottom: 24px;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+
+    p.subtitle {
+      color: var(--text-muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .input-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .label-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .quick-link {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      border-radius: 999px;
+      padding: 3px 9px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .quick-link:hover {
+      background: rgba(56, 189, 248, 0.16);
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    label span.optional {
+      font-size: 11px;
+      color: #64748b;
+    }
+
+    input[type="text"], textarea {
+      width: 100%;
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 16px;
+      color: var(--text-main);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 76px;
+      line-height: 1.45;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+    }
+
+    input:focus, textarea:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    input::placeholder, textarea::placeholder {
+      color: #475569;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif;
+    }
+
+    .hint {
+      font-size: 11px;
+      color: #64748b;
+      line-height: 1.4;
+    }
+
+    button[type="submit"] {
+      margin-top: 8px;
+      background: #f8fafc;
+      color: #0b0f19;
+      border: none;
+      border-radius: 12px;
+      padding: 14px 20px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.2s;
+    }
+
+    button[type="submit"]:hover:not(:disabled) {
+      background: #e2e8f0;
+      transform: translateY(-1px);
+    }
+
+    button[type="submit"]:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(0, 0, 0, 0.2);
+      border-top-color: #0b0f19;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      display: none;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .status-box {
+      margin-top: 20px;
+      padding: 16px 18px;
+      border-radius: 14px;
+      font-size: 13px;
+      display: none;
+      line-height: 1.5;
+    }
+
+    .status-box.error {
+      display: block;
+      background: var(--error-bg);
+      border: 1px solid var(--error-border);
+      color: var(--error-text);
+    }
+
+    .status-box.success {
+      display: block;
+      background: var(--success-bg);
+      border: 1px solid var(--success-border);
+      color: var(--success-text);
+    }
+
+    .status-box.loading {
+      display: block;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      color: var(--text-main);
+      box-shadow: 0 12px 30px -10px rgba(56, 189, 248, 0.16);
+    }
+
+    .load-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .load-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 13.5px;
+      color: #f8fafc;
+    }
+
+    .pulse-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7);
+      animation: pulseGlow 1.5s infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes pulseGlow {
+      0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7); }
+      70% { box-shadow: 0 0 0 8px rgba(56, 189, 248, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+    }
+
+    .load-badges {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .eta-pill, .elapsed-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-weight: 500;
+    }
+
+    .eta-pill {
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #7dd3fc;
+    }
+
+    .elapsed-pill {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      overflow: hidden;
+      margin: 10px 0 12px;
+      position: relative;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 15%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #0284c7, #38bdf8, #818cf8);
+      background-size: 200% 100%;
+      animation: shimmerBar 2s linear infinite;
+      transition: width 0.5s ease;
+    }
+
+    @keyframes shimmerBar {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    .stages {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .stage-pill {
+      font-size: 11px;
+      text-align: center;
+      padding: 5px 6px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      color: #64748b;
+      background: rgba(255, 255, 255, 0.02);
+      transition: all 0.25s;
+    }
+
+    .stage-pill.active {
+      color: #e0f2fe;
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.12);
+      font-weight: 600;
+    }
+
+    .stage-pill.done {
+      color: #86efac;
+      border-color: rgba(34, 197, 94, 0.3);
+      background: rgba(34, 197, 94, 0.08);
+    }
+
+    .load-detail {
+      font-size: 12.5px;
+      color: #cbd5e1;
+      word-break: break-word;
+    }
+
+    .load-note {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #64748b;
+    }
+
+    .footer {
+      margin-top: 24px;
+      text-align: center;
+      font-size: 12px;
+      color: #475569;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <div class="card">
+      <div class="header">
+        <span class="badge">Mubasher Hybrid + Official IR Pipeline</span>
+        <h1>Consolidated FS Exporter</h1>
+        <p class="subtitle">Paste a Mubasher link, company IR URL, or EGX ticker(s) — one per line — to collect quarterly statements, verify edge periods via official PDFs, and export a combined Excel model.</p>
+      </div>
+
+      <form id="exportForm">
+        <div class="input-group">
+          <div class="label-bar">
+            <label for="url">Source URL(s) or EGX Ticker(s) *</label>
+          </div>
+          <textarea
+            id="url"
+            name="url"
+            placeholder="e.g. POUL&#10;or https://english.mubasher.info/markets/CASE/stocks/MFPC/company-profile/reports&#10;or multiple tickers/URLs (one per line) to combine into ONE Excel sheet"
+            required
+            autocomplete="off"
+          ></textarea>
+          <span class="hint">Accepts EGX symbols (e.g. <code>SWDY</code>, <code>MFPC</code>, <code>POUL</code>), Mubasher URLs, or official IR pages. Processing typically takes ~1–3 minutes per stock (longer if scanned PDF OCR is needed).</span>
+        </div>
+
+        <div class="row">
+          <div class="input-group">
+            <label for="company">Company Name <span class="optional">(optional, 1 stock)</span></label>
+            <input type="text" id="company" name="company" placeholder="Auto-detected if empty" />
+          </div>
+          <div class="input-group">
+            <label for="years">Years <span class="optional">(e.g. 2018-2025 or 2024)</span></label>
+            <input type="text" id="years" name="years" placeholder="e.g. 2018-2025" value="2018-2025" />
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="input-group">
+            <label for="member">Member <span class="optional">(optional)</span></label>
+            <input type="text" id="member" name="member" placeholder="Assigned member" />
+          </div>
+          <div class="input-group">
+            <label for="sector">Sector <span class="optional">(optional, auto on Mubasher)</span></label>
+            <input type="text" id="sector" name="sector" placeholder="Auto-detected or custom" />
+          </div>
+        </div>
+
+        <button type="submit" id="submitBtn">
+          <span class="spinner" id="spinner"></span>
+          <span id="btnText">Run Pipeline & Download Excel</span>
+        </button>
+      </form>
+
+      <div id="statusBox" class="status-box"></div>
+    </div>
+
+    <div class="footer">
+      Mubasher Structured API + Fiscal-Aware PDF Recovery &bull; EN/AR OCR &bull; Combined Excel Export
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('exportForm');
+    const submitBtn = document.getElementById('submitBtn');
+    const btnText = document.getElementById('btnText');
+    const spinner = document.getElementById('spinner');
+    const statusBox = document.getElementById('statusBox');
+
+    function setStatus(type, message) {
+      statusBox.className = 'status-box ' + type;
+      statusBox.innerHTML = message;
+    }
+
+    function countInputSources(raw) {
+      let n = 0;
+      for (const rawLn of (raw || '').split(/[\r\n]+/)) {
+        const ln = rawLn.trim();
+        if (!ln) continue;
+        if (!/^https?:\/\//i.test(ln) && ln.includes(',')) {
+          n += ln.split(',').map(s => s.trim()).filter(Boolean).length;
+        } else {
+          n += 1;
+        }
+      }
+      return Math.max(1, n);
+    }
+
+    function formatElapsed(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}m ${s}s`;
+    }
+
+    function computeStage(msg, sourceCount) {
+      const m = (msg || '').toLowerCase();
+      let stage = 1;
+      let pct = 22;
+      if (m.includes('building') || m.includes('excel') || m.includes('completed')) {
+        stage = 3;
+        pct = 90;
+      } else if (m.includes('pdf') || m.includes('ocr') || m.includes('verifying') || m.includes('page')) {
+        stage = 2;
+        pct = 62;
+      } else {
+        const idxMatch = m.match(/\[(\d+)\/(\d+)\]/);
+        if (idxMatch) {
+          const cur = parseInt(idxMatch[1], 10);
+          const tot = Math.max(1, parseInt(idxMatch[2], 10));
+          pct = Math.min(82, Math.max(15, Math.round((cur / tot) * 75)));
+        } else if (sourceCount === 1 && m.includes('fetching')) {
+          pct = 28;
+        }
+      }
+      return { stage, pct };
+    }
+
+    function renderLoadingCard(msg, elapsedSec, sourceCount) {
+      const minEst = sourceCount;
+      const maxEst = sourceCount === 1 ? 3 : Math.min(18, sourceCount * 2 + 1);
+      const etaLabel = `Est. ~${minEst}–${maxEst} min`;
+      const { stage, pct } = computeStage(msg, sourceCount);
+
+      const s1 = stage === 1 ? 'active' : 'done';
+      const s2 = stage === 2 ? 'active' : (stage > 2 ? 'done' : '');
+      const s3 = stage === 3 ? 'active' : '';
+
+      statusBox.className = 'status-box loading';
+      statusBox.innerHTML = `
+        <div class="load-header">
+          <div class="load-title">
+            <span class="pulse-dot"></span>
+            <span>Extracting Statements (${sourceCount} ${sourceCount === 1 ? 'company' : 'companies'})</span>
+          </div>
+          <div class="load-badges">
+            <span class="eta-pill">${etaLabel}</span>
+            <span class="elapsed-pill">Elapsed: ${formatElapsed(elapsedSec)}</span>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" style="width: ${pct}%;"></div>
+        </div>
+        <div class="stages">
+          <div class="stage-pill ${s1}">1. Structured API</div>
+          <div class="stage-pill ${s2}">2. PDF &amp; OCR Check</div>
+          <div class="stage-pill ${s3}">3. Excel Build</div>
+        </div>
+        <div class="load-detail">${msg || 'Connecting to data sources...'}</div>
+        <div class="load-note">Keep this tab open. Scanned Arabic/English PDF verification can take a couple of minutes per stock.</div>
+      `;
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const url = document.getElementById('url').value.trim();
+      const company = document.getElementById('company').value.trim();
+      const member = document.getElementById('member').value.trim();
+      const sector = document.getElementById('sector').value.trim();
+      const years = document.getElementById('years').value.trim();
+
+      if (!url) return;
+
+      const sourceCount = countInputSources(url);
+      let currentMsg = `Initializing pipeline for ${sourceCount} ${sourceCount === 1 ? 'company' : 'companies'}...`;
+      const startedAt = Date.now();
+      let timerId = null;
+
+      submitBtn.disabled = true;
+      spinner.style.display = 'inline-block';
+      btnText.textContent = 'Extracting Financial Data...';
+      renderLoadingCard(currentMsg, 0, sourceCount);
+      timerId = setInterval(() => {
+        const sec = Math.floor((Date.now() - startedAt) / 1000);
+        renderLoadingCard(currentMsg, sec, sourceCount);
+      }, 1000);
+
+      try {
+        const startRes = await fetch('/api/process', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, company, member, sector, years })
+        });
+        const startData = await startRes.json();
+        if (!startRes.ok || !startData.job_id) {
+          throw new Error(startData.error || 'Failed to start pipeline.');
+        }
+
+        const jobId = startData.job_id;
+        let filename = 'Financial_Statements.xlsx';
+
+        while (true) {
+          await new Promise(r => setTimeout(r, 1500));
+          const statusRes = await fetch(`/api/status/${jobId}`);
+          const statusData = await statusRes.json();
+          if (!statusRes.ok) {
+            throw new Error(statusData.error || 'Lost connection to pipeline job.');
+          }
+
+          if (statusData.status === 'error') {
+            throw new Error(statusData.error || 'Pipeline failed.');
+          }
+
+          if (statusData.progress) {
+            currentMsg = statusData.progress;
+            const sec = Math.floor((Date.now() - startedAt) / 1000);
+            renderLoadingCard(currentMsg, sec, sourceCount);
+          }
+
+          if (statusData.status === 'done') {
+            filename = statusData.filename || filename;
+            break;
+          }
+        }
+
+        clearInterval(timerId);
+        timerId = null;
+
+        const a = document.createElement('a');
+        a.href = `/api/download/${jobId}`;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+
+        const totalSec = Math.floor((Date.now() - startedAt) / 1000);
+        setStatus('success', `<strong>Done in ${formatElapsed(totalSec)}!</strong> Downloaded <code>${filename}</code> successfully.`);
+      } catch (err) {
+        if (timerId) clearInterval(timerId);
+        setStatus('error', `<strong>Error:</strong> ${err.message || 'An unexpected error occurred.'}`);
+      } finally {
+        if (timerId) clearInterval(timerId);
+        submitBtn.disabled = false;
+        spinner.style.display = 'none';
+        btnText.textContent = 'Run Pipeline & Download Excel';
+      }
+    });
+  </script>
+</body>
+</html>
